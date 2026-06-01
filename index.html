@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>阿公大冒險：智勇 5 大關</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #2c3e50;
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+        }
+
+        #ui-container {
+            width: 800px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        .ui-left { color: #f1c40f; }
+        .ui-center { color: #fff; text-align: center;}
+        .ui-right { color: #2ecc71; text-align: right; }
+
+        #game-container {
+            position: relative;
+            width: 800px;
+            height: 450px;
+            background-color: #fff;
+            border: 4px solid #34495e;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+        }
+
+        canvas {
+            display: block;
+        }
+
+        .overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            text-align: center;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        button {
+            margin-top: 15px;
+            padding: 10px 25px;
+            font-size: 18px;
+            background-color: #e67e22;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+        }
+
+        button:hover {
+            background-color: #d35400;
+            transform: scale(1.05);
+        }
+
+        #instructions {
+            margin-top: 15px;
+            color: #bdc3c7;
+            font-size: 14px;
+            text-align: center;
+            line-height: 1.6;
+        }
+
+        .leaderboard {
+            margin-top: 15px;
+            background: rgba(255,255,255,0.1);
+            padding: 10px 20px;
+            border-radius: 5px;
+            width: 250px;
+            text-align: left;
+        }
+        .leaderboard h3 { margin: 0 0 8px 0; text-align: center; color: #f1c40f;}
+        .leaderboard ol { margin: 0; padding-left: 20px; }
+        .leaderboard li { margin-bottom: 4px; font-size: 14px; }
+        
+        input[type="text"] {
+            padding: 8px;
+            font-size: 16px;
+            border-radius: 4px;
+            border: none;
+            text-align: center;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-container">
+        <div id="level-display" class="ui-left">關卡: 1 / 5</div>
+        <div id="timer-display" class="ui-center">時間: 0.0s</div>
+        <div id="score-display" class="ui-right">💎 寶石: 0 / 0</div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+        
+        <div id="overlay" class="overlay">
+            <h1 id="overlay-title">👴 阿公大冒險：天降機關版</h1>
+            <p id="overlay-desc">地面尖刺減少，小心天空中偶爾掉落的陷阱尖刺！</p>
+            
+            <div id="name-input-container" class="hidden">
+                <label for="username">阿公榮譽榜留名：</label><br>
+                <input type="text" id="username" placeholder="輸入你的名字" maxlength="10">
+            </div>
+
+            <button id="start-btn" onclick="handleButtonClick()">開始遊戲</button>
+
+            <div class="leaderboard">
+                <h3>🏆 本地名人堂 (前5名)</h3>
+                <ol id="leaderboard-list">
+                    <li>暫無資料</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <div id="instructions">
+        操作：鍵盤 <b>W, A, S, D</b> 或 <b>↑, ↓, ←, →</b> 控制移動與跳躍<br>
+        ⚠️ <b>更新：</b> 地面尖刺少了很多，跳上去很安全！但要注意空中會隨機掉落尖刺喔！
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const levelDisplay = document.getElementById('level-display');
+        const scoreDisplay = document.getElementById('score-display');
+        const timerDisplay = document.getElementById('timer-display');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+        const nameInputContainer = document.getElementById('name-input-container');
+        const usernameInput = document.getElementById('username');
+        const leaderboardList = document.getElementById('leaderboard-list');
+
+        let gameState = 'START'; 
+        let currentLevel = 1;
+        let score = 0;
+        let totalDiamondsInLevel = 0;
+        let startTime = 0;
+        let elapsedTime = 0;
+        let animationFrameId;
+
+        const player = {
+            x: 50,
+            y: 300,
+            width: 24,
+            height: 48,
+            vx: 0,
+            vy: 0,
+            speed: 4.5,
+            jumpForce: 11.5,
+            grounded: false
+        };
+
+        const gravity = 0.5;
+        const keys = {};
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        // 🛠️ 重新規劃地圖：把落腳點的尖刺全部移開，變得超空曠超簡單！
+        const fixedLevels = {
+            1: {
+                platforms: [
+                    {x: 0, y: 400, w: 800, h: 50, type: 'normal'},
+                    {x: 320, y: 300, w: 180, h: 20, type: 'normal'}
+                ],
+                spikes: [], // 第一關無地面尖刺，純練習
+                diamonds: [{x: 400, y: 250}],
+                door: {x: 720, y: 340, w: 40, h: 60}
+            },
+            2: {
+                platforms: [
+                    {x: 0, y: 400, w: 250, h: 50, type: 'normal'},
+                    {x: 550, y: 400, w: 250, h: 50, type: 'normal'},
+                    {x: 250, y: 400, w: 300, h: 50, type: 'trap'} 
+                ],
+                spikes: [{x: 400, y: 375, w: 20, h: 25}], // 放在平台大中央，方便跳過
+                diamonds: [{x: 400, y: 260}, {x: 620, y: 340}],
+                door: {x: 740, y: 340, w: 40, h: 60}
+            },
+            3: {
+                platforms: [
+                    {x: 0, y: 400, w: 150, h: 50, type: 'normal'},
+                    {x: 220, y: 310, w: 140, h: 20, type: 'normal'}, // 移開位置
+                    {x: 420, y: 240, w: 120, h: 20, type: 'trap'},  
+                    {x: 580, y: 180, w: 100, h: 20, type: 'normal'},
+                    {x: 700, y: 400, w: 100, h: 50, type: 'normal'}
+                ],
+                spikes: [], // ✨ 這一關完全沒有地面尖刺了！跳上去絕對安全！
+                diamonds: [
+                    {x: 290, y: 250}, 
+                    {x: 470, y: 170}, 
+                    {x: 630, y: 110}
+                ],
+                door: {x: 740, y: 340, w: 40, h: 60}
+            },
+            4: {
+                platforms: [
+                    {x: 0, y: 400, w: 800, h: 50, type: 'normal'},
+                    {x: 180, y: 290, w: 120, h: 20, type: 'trap'}, 
+                    {x: 380, y: 200, w: 120, h: 20, type: 'normal'}, 
+                    {x: 560, y: 290, w: 120, h: 20, type: 'trap'}  
+                ],
+                spikes: [{x: 430, y: 175, w: 20, h: 25}], // 只有一個地面尖刺
+                diamonds: [{x: 230, y: 230}, {x: 440, y: 140}, {x: 610, y: 230}],
+                door: {x: 740, y: 340, w: 40, h: 60}
+            },
+            5: {
+                platforms: [
+                    {x: 0, y: 400, w: 120, h: 50, type: 'normal'},
+                    {x: 180, y: 320, w: 80, h: 20, type: 'trap'}, 
+                    {x: 310, y: 240, w: 80, h: 20, type: 'trap'}, 
+                    {x: 440, y: 160, w: 80, h: 20, type: 'trap'}, 
+                    {x: 570, y: 240, w: 80, h: 20, type: 'trap'}, 
+                    {x: 700, y: 400, w: 100, h: 50, type: 'normal'}
+                ],
+                spikes: [], 
+                diamonds: [{x: 210, y: 270}, {x: 340, y: 190}, {x: 470, y: 110}, {x: 600, y: 190}],
+                door: {x: 740, y: 340, w: 40, h: 60}
+            }
+        };
+
+        let activePlatforms = [];
+        let activeDiamonds = [];
+        let activeSpikes = [];
+        let fallingSpikes = []; // 儲存從天而降的尖刺
+        let activeDoor = {};
+
+        updateLeaderboardView();
+
+        function loadLevel(lvl) {
+            const map = fixedLevels[lvl];
+            activePlatforms = map.platforms.map(p => ({...p, currentY: p.y, isSinking: false, sinkSpeed: 1.5}));
+            activeDiamonds = map.diamonds.map(d => ({...d, collected: false}));
+            activeSpikes = map.spikes.map(s => ({...s}));
+            fallingSpikes = []; // 切換關卡時清空天降尖刺
+            activeDoor = map.door;
+            score = 0; totalDiamondsInLevel = activeDiamonds.length; player.x = 40; player.y = 300; player.vx = 0; player.vy = 0; updateUI();
+        }
+
+        function updateUI() {
+            levelDisplay.innerText = `關卡: ${currentLevel} / 5`;
+            scoreDisplay.innerText = `💎 寶石: ${score} / ${totalDiamondsInLevel}`;
+        }
+
+        function handleButtonClick() {
+            if (gameState === 'START') { startGame(); } else if (gameState === 'GAMEOVER' || gameState === 'WIN') { const name = usernameInput.value.trim() || "無名老阿公"; saveScore(name, gameState === 'WIN' ? 5 : currentLevel - 1); updateLeaderboardView(); gameState = 'START'; overlayTitle.innerText = "👴 阿公大冒險：天降機關版"; overlayDesc.innerText = "地面變安全了，注意頭頂！"; nameInputContainer.classList.add('hidden'); startBtn.innerText = "開始遊戲"; }
+        }
+
+        function startGame() { currentLevel = 1; loadLevel(currentLevel); gameState = 'PLAYING'; overlay.classList.add('hidden'); startTime = performance.now(); gameLoop(); }
+        function nextLevel() { currentLevel++; if (currentLevel > 5) { gameState = 'WIN'; cancelAnimationFrame(animationFrameId); overlayTitle.innerText = "🎉 恭喜阿公完全通關！"; overlayDesc.innerText = `太強了！安全避開所有天降尖刺！\n總共花費時間: ${elapsedTime.toFixed(1)} 秒`; nameInputContainer.classList.remove('hidden'); startBtn.innerText = "記錄分數並返回"; overlay.classList.remove('hidden'); } else { loadLevel(currentLevel); } }
+        function gameOver() { gameState = 'GAMEOVER'; cancelAnimationFrame(animationFrameId); overlayTitle.innerText = "💀 痛失假牙！"; overlayDesc.innerText = `阿公在第 ${currentLevel} 關被擊中。\n別擔心，這次一跳上去絕對是安全的！`; nameInputContainer.classList.remove('hidden'); startBtn.innerText = "記錄分數並返回"; overlay.classList.remove('hidden'); }
+        function checkCollision(rect1, rect2) { return rect1.x < rect2.x + rect2.w && rect1.x + rect1.width > rect2.x && rect1.y < rect2.y + rect2.h && rect1.y + rect1.height > rect2.y; }
+
+        function update() {
+            if (gameState !== 'PLAYING') return;
+            const now = performance.now(); elapsedTime = (now - startTime) / 1000; timerDisplay.innerText = `時間: ${elapsedTime.toFixed(1)}s`;
+            
+            // 1. 地面固定尖刺碰撞檢測
+            for (let spike of activeSpikes) { if (checkCollision(player, spike)) { gameOver(); return; } }
+
+            // 🌟 2. 隨機生成「天降尖刺」（第三關開始機率變高，前兩關較少）
+            let spawnChance = currentLevel * 0.006; 
+            if (Math.random() < spawnChance) {
+                fallingSpikes.push({
+                    x: Math.random() * (canvas.width - 40) + 20,
+                    y: -30,
+                    w: 16,
+                    h: 22,
+                    speed: Math.random() * 2 + 2.5 // 下落速度
+                });
+            }
+
+            // 更新並檢測天降尖刺
+            for (let i = fallingSpikes.length - 1; i >= 0; i--) {
+                let fSpike = fallingSpikes[i];
+                fSpike.y += fSpike.speed; // 往下掉
+
+                // 與玩家碰撞
+                if (checkCollision(player, fSpike)) {
+                    gameOver();
+                    return;
+                }
+
+                // 掉出螢幕外就刪除
+                if (fSpike.y > canvas.height) {
+                    fallingSpikes.splice(i, 1);
+                }
+            }
+
+            // 3. 玩家移動控制
+            if (keys['ArrowRight'] || keys['KeyD']) player.vx = player.speed; else if (keys['ArrowLeft'] || keys['KeyA']) player.vx = -player.speed; else player.vx = 0;
+            if ((keys['ArrowUp'] || keys['KeyW']) && player.grounded) { player.vy = -player.jumpForce; player.grounded = false; }
+            player.vy += gravity; player.x += player.vx;
+            if (player.x < 0) player.x = 0; if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+            for (let plat of activePlatforms) { if (plat.type === 'trap' && plat.isSinking) { plat.currentY += plat.sinkSpeed; } }
+            player.y += player.vy; player.grounded = false;
+            for (let plat of activePlatforms) {
+                if (player.x + player.width > plat.x && player.x < plat.x + plat.w) {
+                    if (player.vy >= 0 && player.y + player.height >= plat.currentY && player.y + player.height - player.vy <= plat.currentY + 12) { player.y = plat.currentY - player.height; player.vy = 0; player.grounded = true; if (plat.type === 'trap') { plat.isSinking = true; } } 
+                    else if (player.vy < 0 && player.y <= plat.currentY + plat.h && player.y - player.vy >= plat.currentY + plat.h - 12) { player.y = plat.currentY + plat.h; player.vy = 1; }
+                }
+            }
+            if (player.y > canvas.height) { gameOver(); return; }
+            for (let diamond of activeDiamonds) { if (!diamond.collected && checkCollision(player, {x: diamond.x, y: diamond.y, w: 20, h: 20})) { diamond.collected = true; score++; updateUI(); } }
+            if (score === totalDiamondsInLevel && checkCollision(player, activeDoor)) { nextLevel(); }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#f5f5f5'; ctx.lineWidth = 1;
+            for(let i=0; i<canvas.height; i+=30) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(canvas.width, i); ctx.stroke(); }
+            ctx.fillStyle = '#333'; for (let plat of activePlatforms) { if (plat.currentY > canvas.height) continue; ctx.fillRect(plat.x, plat.currentY, plat.w, plat.h); }
+            
+            // 畫固定尖刺
+            ctx.fillStyle = '#e74c3c'; 
+            for (let spike of activeSpikes) { ctx.beginPath(); ctx.moveTo(spike.x, spike.y + spike.h); ctx.lineTo(spike.x + spike.w, spike.y + spike.h); ctx.lineTo(spike.x + spike.w / 2, spike.y); ctx.closePath(); ctx.fill(); }
+            
+            // 🌟 畫天降尖刺 (尖頭朝下，更有壓迫感！)
+            ctx.fillStyle = '#d63031';
+            for (let fSpike of fallingSpikes) {
+                ctx.beginPath();
+                ctx.moveTo(fSpike.x, fSpike.y); // 左上
+                ctx.lineTo(fSpike.x + fSpike.w, fSpike.y); // 右上
+                ctx.lineTo(fSpike.x + fSpike.w / 2, fSpike.y + fSpike.h); // 朝下的尖角
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            ctx.fillStyle = '#f1c40f'; for (let diamond of activeDiamonds) { if (!diamond.collected) { ctx.beginPath(); ctx.moveTo(diamond.x + 10, diamond.y); ctx.lineTo(diamond.x + 20, diamond.y + 10); ctx.lineTo(diamond.x + 10, diamond.y + 20); ctx.lineTo(diamond.x, diamond.y + 10); ctx.closePath(); ctx.fill(); } }
+            const allCollected = (score === totalDiamondsInLevel); ctx.fillStyle = allCollected ? '#2ecc71' : '#95a5a6'; ctx.fillRect(activeDoor.x, activeDoor.y, activeDoor.w, activeDoor.h); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(activeDoor.x + 8, activeDoor.y + 30, 4, 0, Math.PI * 2); ctx.fill();
+            
+            // 🎨 畫主角：完美無臉、僅留大鬍子、具備動態腿部動作的阿公
+            const ax = player.x + player.width / 2; const ay = player.y; ctx.strokeStyle = '#333'; ctx.lineWidth = 3; ctx.fillStyle = '#fff';
+            // A. 頭部（完全留白圓圈）
+            ctx.beginPath(); ctx.arc(ax, ay + 10, 8, 0, Math.PI * 2); ctx.stroke(); ctx.fill();
+            // B. 大鬍子
+            ctx.fillStyle = '#f5f6fa'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(ax - 9, ay + 12); ctx.quadraticCurveTo(ax, ay + 28, ax + 9, ay + 12); ctx.quadraticCurveTo(ax, ay + 16, ax - 9, ay + 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+            // C. 身體
+            ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ax, ay + 18); ctx.lineTo(ax, ay + 36); ctx.stroke();
+            // D. 手臂動態
+            const isMoving = player.vx !== 0; const armSwing = isMoving ? Math.sin(performance.now() * 0.01) * 3 : 0;
+            ctx.beginPath(); ctx.moveTo(ax, ay + 24); ctx.lineTo(ax - 10, ay + 28 + armSwing); ctx.moveTo(ax, ay + 24); ctx.lineTo(ax + 10, ay + 28 - armSwing); ctx.stroke();
+            // E. 雙腳動態（走路/跳躍）
+            const walkCycle = Math.sin(performance.now() * 0.01) * 5; const isJumping = !player.grounded;
+            if (isJumping) { ctx.beginPath(); ctx.moveTo(ax, ay + 36); ctx.lineTo(ax - 7, ay + 43); ctx.moveTo(ax, ay + 36); ctx.lineTo(ax + 5, ay + 49); ctx.stroke(); } 
+            else { ctx.beginPath(); ctx.moveTo(ax, ay + 36); ctx.lineTo(ax - 6 - (isMoving ? walkCycle : 0), ay + 48); ctx.moveTo(ax, ay + 36); ctx.lineTo(ax + 6 + (isMoving ? walkCycle : 0), ay + 48); stroke(); }
+        }
+
+        function gameLoop() { if (gameState === 'PLAYING') { update(); draw(); animationFrameId = requestAnimationFrame(gameLoop); } }
+        function saveScore(name, level) { let scores = JSON.parse(localStorage.getItem('grandpa_adv_scores')) || []; scores.push({ name: name, level: level }); scores.sort((a, b) => b.level - a.level); scores = scores.slice(0, 5); localStorage.setItem('grandpa_adv_scores', JSON.stringify(scores)); }
+        function updateLeaderboardView() { let scores = JSON.parse(localStorage.getItem('grandpa_adv_scores')) || []; if (scores.length === 0) { leaderboardList.innerHTML = '<li>暫無資料</li>'; return; } leaderboardList.innerHTML = scores.map(s => `<li><strong>${s.name}</strong> - 成功通關數: ${s.level} 關</li>`).join(''); }
+        draw();
+    </script>
+</body>
+</html>
